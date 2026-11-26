@@ -1,0 +1,16 @@
+{
+  "KPlugin": {
+    "Id": "orchid-velvet",
+    "Name": "Orchid Velvet",
+    "Description": "Breeze with a low-poly pink-to-purple panel",
+    "Authors": [
+      {
+        "Name": "local"
+      }
+    ],
+    "License": "LGPL",
+    "Version": "2.0",
+    "EnabledByDefault": true
+  },
+  "X-Plasma-API": "5.0"
+}

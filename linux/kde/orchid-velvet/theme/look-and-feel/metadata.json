@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "local"
+            }
+        ],
+        "Description": "Orchid Velvet: low-poly pink to purple panel, title bars, colors and splash",
+        "Id": "org.orchidvelvet.desktop",
+        "License": "GPL",
+        "Name": "Orchid Velvet",
+        "Version": "1.0"
+    },
+    "X-Plasma-APIVersion": "2"
+}

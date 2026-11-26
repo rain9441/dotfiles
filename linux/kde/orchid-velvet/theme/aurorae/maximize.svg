@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="224">
+<g id="active-center" transform="translate(0,0)"><rect width="24" height="24" fill="none"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" stroke="#f6eefc" stroke-width="1.6" fill="none"/></g>
+<g id="hover-center" transform="translate(0,28)"><rect width="24" height="24" fill="none"/><circle cx="12" cy="12" r="11" fill="#ffffff" fill-opacity="0.2"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" stroke="#ffffff" stroke-width="1.6" fill="none"/></g>
+<g id="pressed-center" transform="translate(0,56)"><rect width="24" height="24" fill="none"/><circle cx="12" cy="12" r="11" fill="#ffffff" fill-opacity="0.13999999999999999"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" stroke="#ffffff" stroke-width="1.6" fill="none"/></g>
+<g id="deactivated-center" transform="translate(0,84)"><rect width="24" height="24" fill="none"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" stroke="#7d6a94" stroke-width="1.6" fill="none"/></g>
+<g id="inactive-center" transform="translate(0,112)"><rect width="24" height="24" fill="none"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" stroke="#9c8ab4" stroke-width="1.6" fill="none"/></g>
+<g id="hover-inactive-center" transform="translate(0,140)"><rect width="24" height="24" fill="none"/><circle cx="12" cy="12" r="11" fill="#ffffff" fill-opacity="0.2"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" stroke="#ffffff" stroke-width="1.6" fill="none"/></g>
+<g id="pressed-inactive-center" transform="translate(0,168)"><rect width="24" height="24" fill="none"/><circle cx="12" cy="12" r="11" fill="#ffffff" fill-opacity="0.13999999999999999"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" stroke="#ffffff" stroke-width="1.6" fill="none"/></g>
+<g id="deactivated-inactive-center" transform="translate(0,196)"><rect width="24" height="24" fill="none"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" stroke="#5e4f72" stroke-width="1.6" fill="none"/></g>
+</svg>

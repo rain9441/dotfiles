@@ -116,6 +116,24 @@ if wezterm.target_triple == 'x86_64-pc-windows-msvc' then
   config.set_environment_variables['prompt'] = '$E[35m$P$E[36m$_$G$E[0m '
 end
 
+-- Orchid Velvet KDE theme (linux/kde/orchid-velvet): faceted pink->purple background,
+-- only when the theme's installer has generated the image on this machine.
+local orchid_bg = wezterm.home_dir .. '/.local/share/orchid-velvet/assets/terminal-bg.png'
+local orchid_file = wezterm.target_triple:find('linux') and io.open(orchid_bg, 'r')
+if orchid_file then
+  orchid_file:close()
+  wezterm.add_to_config_reload_watch_list(orchid_bg)
+  config.background = {
+    {
+      source = { File = orchid_bg },
+      width = '100%',
+      height = '100%',
+      horizontal_align = 'Center',
+      vertical_align = 'Middle',
+    },
+  }
+end
+
 -- Machine-local overrides (not tracked in dotfiles). ~/.wezterm.local.lua should
 -- `return function(config) ... end`; it runs last, so it can override anything above.
 local local_path = wezterm.home_dir .. '/.wezterm.local.lua'

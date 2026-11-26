@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Tools that regenerate the art in ../theme. Run with: node <tool>.ts",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "1.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}

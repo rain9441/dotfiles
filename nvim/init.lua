@@ -37,6 +37,8 @@ require('init')
 vim.api.nvim_exec2('source ' .. configPath .. '/vim/mruclose.vim', {})
 vim.api.nvim_exec2('source ' .. configPath .. '/vim/keys.vim', {})
 
+require('custom.orchid-velvet').setup()
+
 -- If there are local vim files, source those
 local localVim = vim.fn.expand(configPath .. '/local.vim')
 if vim.fn.filereadable(localVim) > 0 then
