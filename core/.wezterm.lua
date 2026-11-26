@@ -1,6 +1,9 @@
 local wezterm = require('wezterm')
 local config = wezterm.config_builder()
 
+if wezterm.target_triple:find('linux') then
+  config.enable_wayland = false
+end
 config.initial_cols = 150
 config.initial_rows = 30
 config.use_ime = false

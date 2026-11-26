@@ -60,6 +60,26 @@ install "$LOCAL_PATH/core/grok/config.toml" "$HOME/.grok/config.toml" "Grok"
 if [ "$XDG_CURRENT_DESKTOP" = "KDE" ]; then
     echo "[KDE] Detected KDE desktop, installing KDE-specific files"
     install "$LOCAL_PATH/linux/kde/raise-or-run.sh" "$HOME/.raise-or-run.sh" "RaiseOrRun"
+
+    # Dolphin: Details view for every folder. Set keys instead of symlinking,
+    # since Dolphin rewrites these files and KConfig would replace a symlink.
+    echo "[Dolphin] Using Details view for all folders"
+    kwriteconfig6 --file dolphinrc --group General --key GlobalViewProps true
+    # Compact rows: previews default to 32px in Details view, which sets row height
+    kwriteconfig6 --file dolphinrc --group DetailsMode --key IconSize 16
+    kwriteconfig6 --file dolphinrc --group DetailsMode --key PreviewSize 16
+    DOLPHIN_GLOBAL_VIEW="$HOME/.local/share/dolphin/view_properties/global/.directory"
+    mkdir -p "$(dirname "$DOLPHIN_GLOBAL_VIEW")"
+    kwriteconfig6 --file "$DOLPHIN_GLOBAL_VIEW" --group Dolphin --key Version 4
+    kwriteconfig6 --file "$DOLPHIN_GLOBAL_VIEW" --group Dolphin --key ViewMode 1
+
+    echo "[KWin] Window effects and multi-monitor cursor"
+    kwriteconfig6 --file kwinrc --group EdgeBarrier --key EdgeBarrier 0
+    kwriteconfig6 --file kwinrc --group EdgeBarrier --key CornerBarrier false
+    kwriteconfig6 --file kwinrc --group Plugins --key glideEnabled true
+    kwriteconfig6 --file kwinrc --group Plugins --key scaleEnabled false
+    kwriteconfig6 --file kwinrc --group Plugins --key cubeEnabled true
+    dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure
 else
     echo "[KDE] Not a KDE desktop, skipping KDE-specific files"
 fi
