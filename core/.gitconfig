@@ -21,8 +21,6 @@
 [include]
 	path = ~/.gitconfig.local
 
-[worktree]
-	useRelativePaths = true
 [extensions]
 	worktreeConfig = true
 [credential "https://github.com"]
