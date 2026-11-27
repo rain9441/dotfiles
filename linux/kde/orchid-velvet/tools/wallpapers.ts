@@ -42,6 +42,8 @@ interface Design {
   flourishDirection: number;
   /** How strongly bright things glow (0..1). */
   bloom: number;
+  /** Depth of field: how out of focus things behind the flower are (0 = all sharp). */
+  depthOfField: number;
   /** Flip the finished picture left to right. */
   mirror: boolean;
 }
@@ -125,6 +127,7 @@ const BASE: Omit<Design, "name" | "seed"> = {
   counts: { cracks: 55, flourishes: 46, frontFlourishes: 14, filigreeLines: 70, filigreeCircles: 18, sparkles: 150, dust: 260 },
   flourishDirection: 0,
   bloom: 0.7,
+  depthOfField: 1,
   mirror: false,
 };
 
@@ -223,23 +226,30 @@ function paintWallpaper(design: Design): Uint8Array {
   const focus = { x: design.focus.x * WIDTH, y: design.focus.y * HEIGHT };
   const scene = new Scene(paintBackground(design, colors, focus, random));
 
-  scene.place(paintCracks(design, colors, random));
+  // Depth of field: the flower is in focus; layers further behind it are blurrier and dimmer.
+  const depth = (distance: number): Depth => ({ blur: distance * design.depthOfField, dim: 1 - 0.05 * distance * design.depthOfField });
+  scene.blurBackground(4 * design.depthOfField);
+  scene.place(paintCracks(design, colors, random), { depth: depth(4) });
 
-  for (const spiral of design.beadSpirals) {
-    scene.place(paintBeadSpiral(spiral, colors), { shadow: { blur: 4, x: 4, y: 5, opacity: 0.6 }, glow: 0.15 });
-  }
-  for (const swoosh of design.swooshes) {
-    scene.place(paintSwoosh(swoosh, focus, colors.swoosh), { shadow: { blur: 7, x: 8, y: 10, opacity: 0.65 } });
-  }
-
-  // Ornament behind the flower. Drawn first, placed filigree-first so the curls sit on top.
+  // Ornament. Drawn in this order to keep the seeded layout; placed back to front below.
   const flourishes = paintFlourishes(design, colors, focus, random);
   const filigree = paintFiligree(design, colors, focus, random);
-  scene.place(filigree, { glow: 0.25 });
-  scene.place(flourishes, { shadow: { blur: 3, x: 3, y: 4, opacity: 0.55 }, glow: 0.35 });
+
+  scene.place(filigree.far, { glow: 0.15, depth: depth(3.5) });
+  for (const swoosh of design.swooshes) {
+    scene.place(paintSwoosh(swoosh, focus, colors.swoosh), { shadow: { blur: 7, x: 8, y: 10, opacity: 0.65 }, depth: depth(2.5) });
+  }
+  scene.place(filigree.middle, { glow: 0.25, depth: depth(1.8) });
+  scene.place(flourishes, { shadow: { blur: 3, x: 3, y: 4, opacity: 0.55 }, glow: 0.35, depth: depth(1.2) });
+
+  // Bead spirals sit just behind the flower, in front of the other ornament, nearly in focus.
+  for (const spiral of design.beadSpirals) {
+    scene.place(paintBeadSpiral(spiral, colors), { shadow: { blur: 4, x: 4, y: 5, opacity: 0.6 }, glow: 0.15, depth: depth(0.5) });
+  }
 
   placeFlower(scene, design, colors, focus, 1, design.flower.petals, design.flower.rotation, random);
   scene.place(paintFrontFlourishes(design, colors, focus, random), { shadow: { blur: 3, x: 3, y: 4, opacity: 0.6 }, glow: 0.3 });
+  scene.place(filigree.near, { shadow: { blur: 3, x: 3, y: 4, opacity: 0.45 }, glow: 0.3 });
   placeJewel(scene, design, colors, focus, 1);
 
   for (const extra of design.extraFlowers) {
@@ -385,23 +395,43 @@ function paintFlourishes(design: Design, colors: Colors, focus: Point, random: S
   return layer;
 }
 
-/** Fine white lines and small circles (some with a spiral inside), scattered around the flower. */
-function paintFiligree(design: Design, colors: Colors, focus: Point, random: SeededRandom): Layer {
-  const layer = new Layer();
-  const ctx = layer.ctx;
+/**
+ * Fine white filigree: thin curls and little spiral-in-circle motifs. Each piece sits on one of
+ * three planes: far (small, faint, very soft), middle, or near (larger, crisp, in front of the flower).
+ */
+function paintFiligree(design: Design, colors: Colors, focus: Point, random: SeededRandom): { far: Layer; middle: Layer; near: Layer } {
+  const planes = { far: new Layer(), middle: new Layer(), near: new Layer() };
+  const scales = { far: 0.7, middle: 1, near: 1.35 };
+  let piece = 0;
+  // Pick a plane from a fixed hash (not the seeded stream, so the layout stays put) and size the
+  // piece around `anchor`. Returns the context to draw on; call ctx.restore() after.
+  const onPlane = (anchor: Point): SKRSContext2D => {
+    const roll = hash(500 + piece++);
+    const plane = roll < 0.45 ? "far" : roll < 0.88 ? "middle" : "near";
+    const ctx = planes[plane].ctx;
+    ctx.save();
+    ctx.translate(anchor.x, anchor.y);
+    ctx.scale(scales[plane], scales[plane]);
+    ctx.translate(-anchor.x, -anchor.y);
+    return ctx;
+  };
+
   for (let n = 0; n < design.counts.filigreeLines; n++) {
     const direction = random.between(0, TAU);
     const distance = Math.abs(random.normal(0, 380)) + 60;
     const start = { x: focus.x + Math.cos(direction) * distance * 1.1, y: focus.y + Math.sin(direction) * distance * 0.85 };
     const length = random.between(100, 420);
     const curve = curlingCurve(start, random.between(0, TAU), length, randomCurl(random, length, random.between(5, 12)));
+    const ctx = onPlane(start);
     strokePath(ctx, curve, random.between(1, 2), css(colors.filigree, random.between(0.45, 0.85)));
+    ctx.restore();
   }
   for (let n = 0; n < design.counts.filigreeCircles; n++) {
     const direction = random.between(0, TAU);
     const distance = random.between(220, 560);
     const center = { x: focus.x + Math.cos(direction) * distance * 1.15, y: focus.y + Math.sin(direction) * distance * 0.85 };
     const radius = random.between(18, 55);
+    const ctx = onPlane(center);
     strokeCircle(ctx, center, radius, 1.4, css(colors.filigree, 0.7));
     if (random.chance(0.7)) {
       const startAngle = random.between(0, TAU);
@@ -411,8 +441,9 @@ function paintFiligree(design: Design, colors: Colors, focus: Point, random: See
       });
       strokePath(ctx, spiral, 1.1, css(colors.filigree, 0.6));
     }
+    ctx.restore();
   }
-  return layer;
+  return planes;
 }
 
 /** Shorter curls that overlap the petals, so the flower looks woven in. */
@@ -477,7 +508,7 @@ function placeFlower(scene: Scene, design: Design, colors: Colors, center: Point
   scene.place(edges);
 }
 
-/** The flower's center: two scalloped metal rings around a domed gem with a reflection and gloss. */
+/** The flower's center: two scalloped metal rings around a faceted gem. */
 function placeJewel(scene: Scene, design: Design, colors: Colors, center: Point, scale: number): void {
   const layer = new Layer();
   const ctx = layer.ctx;
@@ -496,7 +527,7 @@ function placeJewel(scene: Scene, design: Design, colors: Colors, center: Point,
   fillCircle(ctx, center, radius * 0.66, css(scaleColor(metal[3], 0.4)));
 
   const gemRadius = radius * 0.63;
-  fillGem(ctx, center, gemRadius, colors.gem);
+  fillGem(ctx, center, gemRadius, colors);
 
   scene.place(layer, { shadow: { blur: 9 * scale, x: Math.floor(8 * scale), y: Math.floor(12 * scale), opacity: 0.8 }, glow: 0.12 });
 }
@@ -515,7 +546,7 @@ function paintSparkles(design: Design, colors: Colors, focus: Point, random: See
     const at = nearFlower
       ? { x: random.normal(focus.x, 520), y: random.normal(focus.y, 360) }
       : { x: random.between(0, WIDTH), y: random.between(0, HEIGHT) };
-    const size = 5 + 30 * random.next() ** 3; // mostly small, a few big
+    const size = 4 + 20 * random.next() ** 3; // mostly small, a few big
     const color = sparkleColor(0.4, 0.72);
     const tilt = random.chance(0.6) ? 0 : random.between(-0.5, 0.5);
     fillPath(ctx, starOutline(at, size, tilt - Math.PI / 2, random.between(0.12, 0.22), random.pick(1, 1, 1.35)), css(color));
@@ -530,6 +561,12 @@ function paintSparkles(design: Design, colors: Colors, focus: Point, random: See
 }
 
 // ---------------------------------------------------------------- the scene
+
+/** How far out of focus a layer is: blur radius in px, and brightness (1 = unchanged). */
+interface Depth {
+  blur: number;
+  dim: number;
+}
 
 interface Shadow {
   blur: number;
@@ -548,11 +585,23 @@ class Scene {
   }
 
   /** Lay a layer on top, optionally casting a soft shadow first and adding to the bloom. */
-  place(layer: Layer | LayerPixels, options: { shadow?: Shadow; glow?: number } = {}): void {
-    const pixels = layer instanceof Layer ? layer.pixels() : layer;
+  place(layer: Layer | LayerPixels, options: { shadow?: Shadow; glow?: number; depth?: Depth } = {}): void {
+    let pixels = layer instanceof Layer ? layer.pixels() : layer;
+    if (options.depth) pixels = defocus(pixels, options.depth);
     if (options.shadow) this.castShadow(pixels.alpha, options.shadow);
     this.paintOver(pixels);
     if (options.glow) for (let i = 0; i < this.glow.length; i++) this.glow[i] += pixels.color[i] * options.glow;
+  }
+
+  /** Soften the background picture itself, the furthest layer of all. */
+  blurBackground(sigma: number): void {
+    if (sigma <= 0) return;
+    for (let channel = 0; channel < 3; channel++) {
+      const values = new Float32Array(PIXELS);
+      for (let i = 0; i < PIXELS; i++) values[i] = this.picture[i * 3 + channel];
+      const soft = blur(values, WIDTH, HEIGHT, sigma);
+      for (let i = 0; i < PIXELS; i++) this.picture[i * 3 + channel] = soft[i];
+    }
   }
 
   /** Make bright things glow: blur the recorded highlights and screen them over the picture. */
@@ -631,25 +680,63 @@ class Scene {
   }
 }
 
-/** A transparent full-size canvas to draw one kind of thing on. */
+/** Blur and dim a layer to push it out of focus. Blurring premultiplied color keeps edges clean. */
+function defocus({ color, alpha }: LayerPixels, depth: Depth): LayerPixels {
+  if (depth.blur <= 0) return { color, alpha };
+  const softAlpha = blur(alpha, WIDTH, HEIGHT, depth.blur);
+  const softColor = new Float32Array(PIXELS * 3);
+  for (let channel = 0; channel < 3; channel++) {
+    const values = new Float32Array(PIXELS);
+    for (let i = 0; i < PIXELS; i++) values[i] = color[i * 3 + channel];
+    const soft = blur(values, WIDTH, HEIGHT, depth.blur);
+    for (let i = 0; i < PIXELS; i++) softColor[i * 3 + channel] = soft[i] * depth.dim;
+  }
+  return { color: softColor, alpha: softAlpha };
+}
+
+/**
+ * A transparent full-size canvas to draw one kind of thing on. It's drawn at SUPERSAMPLE×
+ * the size and averaged back down, so thin lines and edges come out smooth instead of stair-stepped.
+ */
 class Layer {
   readonly ctx: SKRSContext2D;
 
   constructor() {
-    this.ctx = createCanvas(WIDTH, HEIGHT).getContext("2d");
+    this.ctx = createCanvas(WIDTH * SUPERSAMPLE, HEIGHT * SUPERSAMPLE).getContext("2d");
+    this.ctx.scale(SUPERSAMPLE, SUPERSAMPLE);
     this.ctx.lineCap = "round";
     this.ctx.lineJoin = "round";
   }
 
   /** The layer's pixels, as premultiplied color plus coverage. */
   pixels(): LayerPixels {
-    const rgba = this.ctx.getImageData(0, 0, WIDTH, HEIGHT).data;
+    const bigWidth = WIDTH * SUPERSAMPLE;
+    const rgba = this.ctx.getImageData(0, 0, bigWidth, HEIGHT * SUPERSAMPLE).data;
     const color = new Float32Array(PIXELS * 3);
     const alpha = new Float32Array(PIXELS);
-    for (let i = 0; i < PIXELS; i++) {
-      const a = rgba[i * 4 + 3] / 255;
-      alpha[i] = a;
-      for (let channel = 0; channel < 3; channel++) color[i * 3 + channel] = (rgba[i * 4 + channel] / 255) * a;
+    const samples = SUPERSAMPLE * SUPERSAMPLE;
+    for (let y = 0; y < HEIGHT; y++) {
+      for (let x = 0; x < WIDTH; x++) {
+        const i = y * WIDTH + x;
+        let a = 0;
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        for (let sy = 0; sy < SUPERSAMPLE; sy++) {
+          for (let sx = 0; sx < SUPERSAMPLE; sx++) {
+            const k = ((y * SUPERSAMPLE + sy) * bigWidth + x * SUPERSAMPLE + sx) * 4;
+            const sampleAlpha = rgba[k + 3] / 255;
+            a += sampleAlpha;
+            r += (rgba[k] / 255) * sampleAlpha;
+            g += (rgba[k + 1] / 255) * sampleAlpha;
+            b += (rgba[k + 2] / 255) * sampleAlpha;
+          }
+        }
+        alpha[i] = a / samples;
+        color[i * 3] = r / samples;
+        color[i * 3 + 1] = g / samples;
+        color[i * 3 + 2] = b / samples;
+      }
     }
     return { color, alpha };
   }
@@ -793,28 +880,99 @@ function fillSphere(ctx: SKRSContext2D, at: Point, radius: number, color: Color)
   fillCircle(ctx, at, radius, shading);
 }
 
-/** A domed gem: bright top-left, a soft reflection near the bottom, and an oval gloss on top. */
-function fillGem(ctx: SKRSContext2D, center: Point, radius: number, gem: Color): void {
-  const body = ctx.createRadialGradient(center.x - radius * 0.25, center.y - radius * 0.3, radius * 0.05, center.x, center.y, radius);
-  body.addColorStop(0, css(mixColor(gem, WHITE, 0.7)));
-  body.addColorStop(0.5, css(gem));
-  body.addColorStop(1, css(scaleColor(gem, 0.35)));
-  fillCircle(ctx, center, radius, body);
+/**
+ * A round brilliant-cut gem seen from above: an octagonal table in the middle, then rings of
+ * star, kite and girdle facets. Each facet is lit by which way it tilts (light from the top left),
+ * and some catch colored "fire" from the palette. Facet edges, a soft gloss and glints go on top.
+ */
+function fillGem(ctx: SKRSContext2D, center: Point, radius: number, colors: Colors): void {
+  const gem = colors.gem;
+  const sides = 8;
+  const step = TAU / sides;
+  const lightAngle = Math.atan2(LIGHT_FROM.y, LIGHT_FROM.x);
+  // Seen through a dome: facets near the middle look bigger, ones near the rim squeeze together.
+  const at = (angle: number, distance: number) => pointAt(center, angle, Math.sin((distance * Math.PI) / 2) * radius);
+  const table = (k: number) => at((k + 0.5) * step, 0.47);
+  const star = (k: number) => at(k * step, 0.74);
+  const girdle = (angle: number) => at(angle, 1);
+  const fire = [colors.petalLight, colors.accent, WHITE, colors.petalMid];
 
-  const reflectionAt = { x: center.x + radius * 0.2, y: center.y + radius * 0.55 };
-  const reflection = ctx.createRadialGradient(reflectionAt.x, reflectionAt.y, 0, reflectionAt.x, reflectionAt.y, radius * 0.6);
-  reflection.addColorStop(0, css(mixColor(gem, WHITE, 0.5), 0.6));
-  reflection.addColorStop(1, css(gem, 0));
-  fillCircle(ctx, center, radius, reflection);
+  // Tone 0..1: deep purple → gem color → nearly white.
+  const deep = mixColor(scaleColor(colors.petalDark, 0.7), scaleColor(gem, 0.3), 0.3);
+  const tone = (t: number): Color => (t < 0.5 ? mixColor(deep, gem, t * 2) : mixColor(gem, WHITE, (t - 0.5) * 1.6));
+  let facetIndex = 0;
+  const facet = (points: Point[], tilt: number, lift = 0) => {
+    const n = facetIndex++;
+    const middle = { x: points.reduce((sum, p) => sum + p.x, 0) / points.length, y: points.reduce((sum, p) => sum + p.y, 0) / points.length };
+    const facing = Math.atan2(middle.y - center.y, middle.x - center.x);
+    const t = clamp01(0.5 + lift + 0.5 * tilt * Math.cos(facing - lightAngle) + 0.4 * (hash(n) - 0.5));
+    let base = tone(t);
+    if (hash(n + 100) < 0.4) base = mixColor(base, fire[Math.floor(hash(n + 200) * fire.length)], 0.6);
+    const inner = { x: (middle.x + center.x) / 2, y: (middle.y + center.y) / 2 };
+    const outer = { x: 2 * middle.x - inner.x, y: 2 * middle.y - inner.y };
+    fillPath(ctx, points, linearGradient(ctx, inner, outer, [mixColor(base, WHITE, 0.15), scaleColor(base, 0.8)]));
+    strokePath(ctx, closed(points), Math.max(0.6, radius * 0.008), css(mixColor(gem, WHITE, 0.8), 0.35));
+  };
 
+  for (let k = 0; k < sides; k++) {
+    const a0 = k * step;
+    facet([girdle(a0 - step / 2), star(k), girdle(a0)], 1); // upper girdle facets
+    facet([girdle(a0), star(k), girdle(a0 + step / 2)], 1);
+    facet([star(k), table(k), star(k + 1), girdle(a0 + step / 2)], 0.8); // kite facets
+    facet([table(k - 1), table(k), star(k)], 0.45); // star facets
+  }
+  // The table: the flat top, showing the pavilion's facets reflected through it as a star of wedges.
+  for (let k = 0; k < sides; k++) facet([center, table(k - 1), table(k)], 0.5, k % 2 === 0 ? 0.12 : -0.05);
+
+  // Roundness: the whole dome is lit from the top left and falls into shadow at the lower right.
+  const domeAt = { x: center.x - radius * 0.32, y: center.y - radius * 0.38 };
+  const dome = ctx.createRadialGradient(domeAt.x, domeAt.y, 0, domeAt.x, domeAt.y, radius * 1.5);
+  dome.addColorStop(0, "rgba(255,255,255,0.18)");
+  dome.addColorStop(0.3, "rgba(255,255,255,0)");
+  dome.addColorStop(0.7, css(scaleColor(colors.petalDark, 0.4), 0.45));
+  dome.addColorStop(1, css(scaleColor(colors.petalDark, 0.15), 0.9));
+  fillCircle(ctx, center, radius, dome);
+
+  // Light bouncing back up inside the gem, as a soft crescent along the bottom edge.
+  const bounceAt = { x: center.x + radius * 0.15, y: center.y + radius * 0.62 };
+  const bounce = ctx.createRadialGradient(bounceAt.x, bounceAt.y, 0, bounceAt.x, bounceAt.y, radius * 0.55);
+  bounce.addColorStop(0, css(mixColor(gem, WHITE, 0.5), 0.45));
+  bounce.addColorStop(1, css(gem, 0));
+  fillCircle(ctx, center, radius, bounce);
+
+  // The glossy window reflection arcing over the top of the dome.
   ctx.save();
-  ctx.translate(center.x, center.y - radius * 0.42);
-  ctx.scale(radius * 0.72, radius * 0.42);
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, radius, 0, TAU);
+  ctx.clip();
+  ctx.translate(center.x - radius * 0.05, center.y - radius * 0.45);
+  ctx.scale(radius * 0.7, radius * 0.4);
   const gloss = ctx.createLinearGradient(0, -1, 0, 1);
-  gloss.addColorStop(0, "rgba(255,255,255,0.85)");
-  gloss.addColorStop(1, "rgba(255,255,255,0.02)");
+  gloss.addColorStop(0, "rgba(255,255,255,0.6)");
+  gloss.addColorStop(0.55, "rgba(255,255,255,0.06)");
+  gloss.addColorStop(1, "rgba(255,255,255,0)");
   fillCircle(ctx, { x: 0, y: 0 }, 1, gloss);
   ctx.restore();
+  strokeCircle(ctx, center, radius, Math.max(1, radius * 0.015), css(scaleColor(gem, 0.3), 0.7));
+
+  // Glints where light catches facet corners.
+  for (const [k, size] of [[5, 0.22], [6, 0.12]] as const) {
+    const glint = star(k);
+    const glow = ctx.createRadialGradient(glint.x, glint.y, 0, glint.x, glint.y, radius * size);
+    glow.addColorStop(0, "rgba(255,255,255,0.8)");
+    glow.addColorStop(1, "rgba(255,255,255,0)");
+    fillCircle(ctx, glint, radius * size, glow);
+    fillPath(ctx, starOutline(glint, radius * size, -Math.PI / 2, 0.14, 1), "rgba(255,255,255,0.95)");
+  }
+}
+
+/** Where the light comes from, as a direction on screen (top left). */
+const LIGHT_FROM = { x: -0.55, y: -0.83 };
+
+/** A fixed pseudo-random number 0..1 for an index, so facets vary without using the seeded stream. */
+function hash(n: number): number {
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
 }
 
 // ---------------------------------------------------------------- drawing helpers
@@ -894,6 +1052,8 @@ interface LayerPixels {
 }
 
 const PIXELS = WIDTH * HEIGHT;
+/** Layers are drawn this many times larger in each direction, then averaged down. */
+const SUPERSAMPLE = 2;
 const TAU = 2 * Math.PI;
 const WHITE: Color = [1, 1, 1];
 const BLACK: Color = [0, 0, 0];
