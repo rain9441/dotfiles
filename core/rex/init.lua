@@ -43,3 +43,7 @@ for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
   rex.bind("ctrl+alt+" .. key, "pane.split", { direction = dir })
   rex.bind("ctrl+cmd+" .. key, "pane.split", { direction = dir })
 end
+
+-- Scrollback (WezTerm and tmux both bound these)
+rex.bind("ctrl+u", "client.scroll.page_up")
+rex.bind("ctrl+d", "client.scroll.page_down")
