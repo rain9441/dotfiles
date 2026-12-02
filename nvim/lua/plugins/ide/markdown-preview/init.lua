@@ -101,7 +101,11 @@ return {
     -- mkdp_browserfunc must name a Vimscript function.
     vim.cmd([[
       function! MkdpOpenChromeApp(url) abort
-        call jobstart(['google-chrome', '--app=' . a:url, '--window-size=1600,1200'], {'detach': v:true})
+        if has('mac')
+          call jobstart(['open', '-na', 'Google Chrome', '--args', '--app=' . a:url, '--window-size=1600,1200'], {'detach': v:true})
+        else
+          call jobstart(['google-chrome', '--app=' . a:url, '--window-size=1600,1200'], {'detach': v:true})
+        endif
       endfunction
     ]])
     vim.g.mkdp_browserfunc = 'MkdpOpenChromeApp'

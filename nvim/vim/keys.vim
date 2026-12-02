@@ -430,7 +430,7 @@ augroup end
 " Markdown specific
 augroup Markdown
   autocmd!
-  autocmd FileType markdown nnoremap <buffer> <leader>m <cmd>MarkdownPreviewToggle<cr>
+  autocmd FileType markdown nnoremap <buffer> <leader>m <cmd>MarkdownPreview<cr>
 augroup end
 
 " augroup Csharp
