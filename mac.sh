@@ -68,5 +68,17 @@ fi
 echo "Linking Karabiner config..."
 link_file "$SCRIPT_DIR/mac/karabiner.json" "$HOME/.config/karabiner/karabiner.json"
 
+# Window menu "Move to <display>" -> Option+Shift+Right (Karabiner maps
+# Option+Shift+Left here too). The menu lists only the display the window
+# isn't on, so with two monitors this is "move to the other screen". Both
+# monitors are named 25M2S, so macOS numbers them; bind both titles.
+echo "Setting move-to-other-display shortcut..."
+for display in "25M2S (1)" "25M2S (2)"; do
+    # Inner quotes: defaults parses both args as plist, and "(" needs quoting.
+    defaults write -g NSUserKeyEquivalents -dict-add "\"Move to $display\"" '"~$\U2192"'
+done
+
 echo ""
-echo "Done! If Karabiner-Elements is running, it will pick up changes automatically."
+echo "Done! Restart Karabiner-Elements to pick up karabiner.json changes"
+echo "(it doesn't watch through the symlink), and restart apps to pick up"
+echo "the window shortcut."

@@ -156,6 +156,25 @@
                         ]
                     },
                     {
+                        "description": "Cmd+Up/Down → Option+Up/Down in WezTerm/Neovide/Rex (Alt+Up/Down moves lines in nvim)",
+                        "manipulators": [
+                            { "type": "basic", "from": { "key_code": "up_arrow", "modifiers": { "mandatory": ["left_command"] } }, "to": [{ "key_code": "up_arrow", "modifiers": ["left_option"] }], "conditions": [{ "type": "frontmost_application_if", "bundle_identifiers": ["^com\\.github\\.wez\\.wezterm$", "^com\\.neovide\\.neovide$", "^com\\.superlogical\\.rex$"] }] },
+                            { "type": "basic", "from": { "key_code": "down_arrow", "modifiers": { "mandatory": ["left_command"] } }, "to": [{ "key_code": "down_arrow", "modifiers": ["left_option"] }], "conditions": [{ "type": "frontmost_application_if", "bundle_identifiers": ["^com\\.github\\.wez\\.wezterm$", "^com\\.neovide\\.neovide$", "^com\\.superlogical\\.rex$"] }] }
+                        ]
+                    },
+                    {
+                        "description": "Window management (KDE-style Meta keys): Option+arrows tile, Option+Shift+Left/Right → other display (menu shortcut set in mac.sh), Option+PgUp fills, Option+PgDn minimizes",
+                        "manipulators": [
+                            { "type": "basic", "from": { "key_code": "left_arrow", "modifiers": { "mandatory": ["left_option"] } }, "to": [{ "key_code": "left_arrow", "modifiers": ["fn", "left_control"] }] },
+                            { "type": "basic", "from": { "key_code": "right_arrow", "modifiers": { "mandatory": ["left_option"] } }, "to": [{ "key_code": "right_arrow", "modifiers": ["fn", "left_control"] }] },
+                            { "type": "basic", "from": { "key_code": "up_arrow", "modifiers": { "mandatory": ["left_option"] } }, "to": [{ "key_code": "up_arrow", "modifiers": ["fn", "left_control"] }] },
+                            { "type": "basic", "from": { "key_code": "down_arrow", "modifiers": { "mandatory": ["left_option"] } }, "to": [{ "key_code": "down_arrow", "modifiers": ["fn", "left_control"] }] },
+                            { "type": "basic", "from": { "key_code": "left_arrow", "modifiers": { "mandatory": ["left_option", "shift"] } }, "to": [{ "key_code": "right_arrow", "modifiers": ["left_option", "left_shift"] }] },
+                            { "type": "basic", "from": { "key_code": "page_up", "modifiers": { "mandatory": ["left_option"] } }, "to": [{ "key_code": "f", "modifiers": ["fn", "left_control"] }] },
+                            { "type": "basic", "from": { "key_code": "page_down", "modifiers": { "mandatory": ["left_option"] } }, "to": [{ "key_code": "m", "modifiers": ["left_command"] }] }
+                        ]
+                    },
+                    {
                         "description": "Caps Lock → Hyper key (Cmd+Ctrl+Opt+Shift)",
                         "manipulators": [
                             {
