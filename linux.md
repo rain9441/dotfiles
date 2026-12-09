@@ -11,9 +11,9 @@ After running, create machine-local shell config files as needed:
 
 ## Manual Steps
 
-### Global Shortcuts (keymapper)
+### Global Shortcuts and Hyper key (keymapper)
 
-App launcher shortcuts are managed by [keymapper](https://github.com/houmain/keymapper) via `~/.config/keymapper.conf` (symlinked from `core/keymapper.conf`).
+Caps Lock as Hyper (Ctrl+Alt+Shift+Meta), the Hyper+Space QWERTY/Colemak-DH toggle (Hyper+Escape forces QWERTY), and app launcher shortcuts are managed by [keymapper](https://github.com/houmain/keymapper) via `~/.config/keymapper.conf` (symlinked from `core/keymapper.conf`).
 
 Install keymapper from GitHub releases (RPM):
 

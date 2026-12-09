@@ -1,9 +1,9 @@
 -- Keep Neovim's keys on their physical QWERTY positions while the keyboard types
 -- Colemak-DH.
 --
--- A Karabiner rule turns plain key presses into Colemak-DH characters while its
--- layout toggle is on, but leaves any key pressed with Cmd/Ctrl/Opt on its QWERTY
--- position. This module makes Neovim cope with both halves of that:
+-- A Karabiner rule (keymapper on Linux) turns plain key presses into Colemak-DH
+-- characters while its layout toggle is on, but leaves any key pressed with
+-- Cmd/Ctrl/Opt on its QWERTY position. This module makes Neovim cope with both halves of that:
 --
 --   * 'langmap' translates each typed Colemak character back to the QWERTY character
 --     on the same key, so Normal-mode commands, operators and mappings stay put.
@@ -183,6 +183,10 @@ local function set_karabiner_variable(name)
   if vim.fn.executable('karabiner_cli') == 1 then
     vim.system({ 'karabiner_cli', '--set-variables',
       vim.json.encode({ layout_alt = name == COLEMAK and 1 or 0 }) })
+  end
+  -- Linux: keymapper's Virtual1 plays the same role (core/keymapper.conf)
+  if vim.fn.executable('keymapperctl') == 1 then
+    vim.system({ 'keymapperctl', name == COLEMAK and '--press' or '--release', 'Virtual1' })
   end
 end
 
