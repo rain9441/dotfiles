@@ -1,0 +1,16 @@
+# Classic preset, no cache item, combined 5h / weekly usage
+palette = "terminal"
+skin = "plain"
+glyphs = "nerd"
+separator = " | "
+
+[[line]]
+left = [
+  "model",
+  { metric = "dir", icon_color = "bright_yellow" },
+  "git",
+  { metric = "context", widget = "text", format = "{pct}%[ · {tokens} tokens]" },
+  { metric = "cmd", icon = "\uf073", options = { run = "node ~/.claude/ccline/quota.ts", cache_s = 15 } },
+  { metric = "cmd", icon = "", color = "green", options ={ run = "node ~/.claude/ccline/cost-today.ts", cache_s = 60 } },
+]
+right = ["update"]

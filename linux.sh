@@ -37,6 +37,7 @@ function install() {
 
 mkdir -p "$HOME/.config/opencode"
 mkdir -p "$HOME/.grok"
+mkdir -p "$HOME/.claude/ccline"
 
 install "$LOCAL_PATH/core/opencode.json" "$HOME/.config/opencode/opencode.json" "OpenCode"
 install "$LOCAL_PATH/core/opencode-cli.json" "$HOME/.config/opencode/cli.json" "OpenCode CLI"
@@ -55,6 +56,9 @@ install "$LOCAL_PATH/core/.rgignore" "$HOME/.rgignore" "rg"
 
 install "$LOCAL_PATH/core/keymapper.conf" "$HOME/.config/keymapper.conf" "Keymapper"
 install "$LOCAL_PATH/core/grok/config.toml" "$HOME/.grok/config.toml" "Grok"
+install "$LOCAL_PATH/core/ccline/config.toml" "$HOME/.claude/ccline/config.toml" "ccline"
+install "$LOCAL_PATH/core/ccline/cost-today.ts" "$HOME/.claude/ccline/cost-today.ts" "ccline"
+install "$LOCAL_PATH/core/ccline/quota.ts" "$HOME/.claude/ccline/quota.ts" "ccline"
 
 # KDE-specific
 if [ "$XDG_CURRENT_DESKTOP" = "KDE" ]; then
