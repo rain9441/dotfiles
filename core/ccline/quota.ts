@@ -4,7 +4,7 @@
  *   48% / 21%
  *
  * The limits are account-wide, so any session's newest sample stands for all of them. A window whose reset time
- * has passed shows 0%. A yellow dot follows when either window is above the warning level, and a red dot when
+ * has passed shows 0%, and a window the account has no limit for shows "-". A yellow dot follows when either window is above the warning level, and a red dot when
  * either is at or past the critical level. Nothing is printed when no session has a sample yet.
  *
  * Usage:
@@ -26,9 +26,9 @@ import { parseArgs } from "node:util";
 /** One rate-limit reading. Times are Unix seconds; usage is a percentage. */
 interface Sample {
   t: number;
-  h5: number;
+  h5?: number;
   h5_reset?: number;
-  d7: number;
+  d7?: number;
   d7_reset?: number;
 }
 
@@ -38,8 +38,8 @@ interface Thresholds {
 }
 
 interface Usage {
-  fiveHour: number;
-  weekly: number;
+  fiveHour?: number;
+  weekly?: number;
 }
 
 const WARNING_DOT = "\u{1F7E1}";
@@ -48,7 +48,7 @@ const CRITICAL_DOT = "\u{1F534}";
 function isSample(entry: unknown): entry is Sample {
   if (typeof entry !== "object" || entry === null) return false;
   const { h5, d7 } = entry as Record<string, unknown>;
-  return typeof h5 === "number" && typeof d7 === "number";
+  return typeof h5 === "number" || typeof d7 === "number";
 }
 
 /** The last rate-limit reading in one session's sample history, if it has any. */
@@ -63,17 +63,19 @@ export function newest(samples: Sample[]): Sample | undefined {
 
 /** A window counts as 0% once its reset time has passed; with no reset time, the reading stands. */
 export function currentUsage(sample: Sample, nowSeconds: number): Usage {
-  const hasReset = (resetsAt: number | undefined) => resetsAt !== undefined && resetsAt <= nowSeconds;
+  const current = (used: number | undefined, resetsAt: number | undefined) =>
+    used !== undefined && resetsAt !== undefined && resetsAt <= nowSeconds ? 0 : used;
   return {
-    fiveHour: hasReset(sample.h5_reset) ? 0 : sample.h5,
-    weekly: hasReset(sample.d7_reset) ? 0 : sample.d7,
+    fiveHour: current(sample.h5, sample.h5_reset),
+    weekly: current(sample.d7, sample.d7_reset),
   };
 }
 
 export function format(usage: Usage, { warnAbove, criticalAt }: Thresholds): string {
-  const worst = Math.max(usage.fiveHour, usage.weekly);
+  const worst = Math.max(usage.fiveHour ?? 0, usage.weekly ?? 0);
   const dot = worst >= criticalAt ? ` ${CRITICAL_DOT}` : worst > warnAbove ? ` ${WARNING_DOT}` : "";
-  return `${usage.fiveHour.toFixed(0)}% / ${usage.weekly.toFixed(0)}%${dot}`;
+  const percent = (used: number | undefined) => (used === undefined ? "-" : `${used.toFixed(0)}%`);
+  return `${percent(usage.fiveHour)} / ${percent(usage.weekly)}${dot}`;
 }
 
 // ─── I/O ─────────────────────────────────────────────────────────────────────
