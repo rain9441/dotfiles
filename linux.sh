@@ -60,6 +60,20 @@ install "$LOCAL_PATH/core/ccline/config.toml" "$HOME/.claude/ccline/config.toml"
 install "$LOCAL_PATH/core/ccline/cost-today.ts" "$HOME/.claude/ccline/cost-today.ts" "ccline"
 install "$LOCAL_PATH/core/ccline/quota.ts" "$HOME/.claude/ccline/quota.ts" "ccline"
 
+# Claude Code and OpenCode temp directories, expiring after 3 days
+mkdir -p "$HOME/.config/user-tmpfiles.d" "$HOME/.claude"
+install "$LOCAL_PATH/linux/ai-tmp.conf" "$HOME/.config/user-tmpfiles.d/ai-tmp.conf" "AI tmp"
+systemd-tmpfiles --user --create "$LOCAL_PATH/linux/ai-tmp.conf"
+systemctl --user enable --now systemd-tmpfiles-clean.timer
+# Claude Code rewrites settings.json, so merge the key instead of symlinking
+CLAUDE_SETTINGS="$HOME/.claude/settings.json"
+[ -s "$CLAUDE_SETTINGS" ] || echo '{}' > "$CLAUDE_SETTINGS"
+if MERGED=$(jq --arg dir "$HOME/.cache/claude-code-tmp" '.env.CLAUDE_CODE_TMPDIR = $dir' "$CLAUDE_SETTINGS"); then
+    echo "$MERGED" > "$CLAUDE_SETTINGS"
+else
+    echo "[AI tmp] Could not update $CLAUDE_SETTINGS (is jq installed?)"
+fi
+
 # KDE-specific
 if [ "$XDG_CURRENT_DESKTOP" = "KDE" ]; then
     echo "[KDE] Detected KDE desktop, installing KDE-specific files"

@@ -29,7 +29,7 @@ alias cx='codex'
 alias cxd='codex --dangerously-bypass-approvals-and-sandbox'
 
 # OpenCode aliases
-alias oc='opencode --auto'
+alias oc='TMPDIR="$HOME/.cache/opencode-tmp" opencode --auto'
 
 # Rex: start new terminals in ~/projects instead of $HOME
 [[ -n "$REX_SESSION" && ( "$PWD" == "$HOME" || "$PWD" == "$HOME/.config/rex" ) && -d "$HOME/projects" ]] && cd "$HOME/projects"
