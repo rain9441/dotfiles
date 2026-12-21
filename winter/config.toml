@@ -1,3 +1,6 @@
 # Shared winter user config (tracked in dotfiles).
 #
 # Machine-local overrides/secrets go in config.local.toml (gitignored).
+
+[versions]
+workspace = "0.1.0-rc.1"
