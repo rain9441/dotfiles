@@ -1,0 +1,74 @@
+version = 1
+id = "nvim"
+
+[[actions]]
+id = "open"
+title = "Open in Neovim"
+key = "o"
+scopes = ["worktree", "standalone", "workspace"]
+command = ["python3", "nvim.py"]
+mode = "background"
+
+[[actions]]
+id = "codediff-main"
+title = "CodeDiff vs main"
+key = "a"
+scopes = ["worktree", "standalone", "workspace"]
+command = ["python3", "nvim.py"]
+mode = "background"
+
+[[actions]]
+id = "codediff-head1"
+title = "CodeDiff vs HEAD~1"
+key = "e"
+scopes = ["worktree", "standalone", "workspace"]
+command = ["python3", "nvim.py"]
+mode = "background"
+
+[[actions]]
+id = "codediff-uncommitted"
+title = "CodeDiff uncommitted"
+key = "d"
+scopes = ["worktree", "standalone", "workspace"]
+command = ["python3", "nvim.py"]
+mode = "background"
+
+[[actions]]
+id = "codediff-sibling"
+title = "CodeDiff vs closest sibling env"
+key = "f"
+scopes = ["worktree"]
+command = ["python3", "nvim.py"]
+mode = "background"
+
+[[actions]]
+id = "codediff-upstream"
+title = "CodeDiff local vs remote tracking"
+key = "u"
+scopes = ["worktree", "standalone", "workspace"]
+command = ["python3", "nvim.py"]
+mode = "background"
+
+[[actions]]
+id = "codediff-env-main"
+title = "CodeDiff whole env vs main"
+key = "A"
+scopes = ["worktree", "environment"]
+command = ["python3", "nvim.py"]
+mode = "background"
+
+[[actions]]
+id = "codediff-env-master"
+title = "CodeDiff whole env vs master"
+key = "S"
+scopes = ["worktree", "environment"]
+command = ["python3", "nvim.py"]
+mode = "background"
+
+[[actions]]
+id = "codediff-env-uncommitted"
+title = "CodeDiff whole env uncommitted"
+key = "D"
+scopes = ["worktree", "environment"]
+command = ["python3", "nvim.py"]
+mode = "background"
