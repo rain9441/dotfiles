@@ -31,6 +31,10 @@ alias cxd='codex --dangerously-bypass-approvals-and-sandbox'
 # OpenCode aliases
 alias oc='TMPDIR="$HOME/.cache/opencode-tmp" opencode --auto'
 
+# Winter aliases
+alias wws='winter workspace'
+alias wd='winter workspace dashboard'
+
 # Rex: start new terminals in ~/projects instead of $HOME
 [[ -n "$REX_SESSION" && ( "$PWD" == "$HOME" || "$PWD" == "$HOME/.config/rex" ) && -d "$HOME/projects" ]] && cd "$HOME/projects"
 
