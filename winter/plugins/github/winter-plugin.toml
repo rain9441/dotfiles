@@ -1,0 +1,15 @@
+version = 1
+id = "github"
+
+[[observations]]
+id = "pr"
+scopes = ["worktree"]
+command = ["node", "github.ts"]
+
+[[actions]]
+id = "open-pr"
+title = "Open PR"
+key = "p"
+scopes = ["worktree", "standalone"]
+command = ["node", "github.ts"]
+mode = "background"
