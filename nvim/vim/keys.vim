@@ -359,6 +359,7 @@ nnoremap <leader>fl <cmd>lua Snacks.picker.git_log()<cr>
 nnoremap <leader>fs <cmd>lua Snacks.picker.git_status()<cr>
 nnoremap <leader>fd <cmd>WinterDashboard<cr>
 nnoremap <leader>fw <cmd>WinterWorktrees<cr>
+nnoremap <leader>fe <cmd>WinterWorkspaces<cr>
 nnoremap <leader>err <cmd>lua Snacks.notifier.show_history()<cr>
 
 nnoremap <leader>tt <cmd>lua package.loaded['custom/main-window'] = nil and require('custom/main-window')<cr>
