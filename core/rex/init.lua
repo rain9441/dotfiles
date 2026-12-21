@@ -4,15 +4,10 @@
 rex.bind("ctrl+a>ctrl+a", "pane.send_key", { key = "ctrl+a" })
 
 -- WezTerm
-rex.bind("alt+1", "client.tab.goto", { index = 1 })
-rex.bind("alt+2", "client.tab.goto", { index = 2 })
-rex.bind("alt+3", "client.tab.goto", { index = 3 })
-rex.bind("alt+4", "client.tab.goto", { index = 4 })
-rex.bind("alt+5", "client.tab.goto", { index = 5 })
-rex.bind("alt+6", "client.tab.goto", { index = 6 })
-rex.bind("alt+7", "client.tab.goto", { index = 7 })
-rex.bind("alt+8", "client.tab.goto", { index = 8 })
-rex.bind("alt+9", "client.tab.goto", { index = 9 })
+for i = 1, 9 do
+  rex.bind("alt+" .. i, "client.tab.goto", { index = i })
+  rex.bind("ctrl+" .. i, "client.tab.goto", { index = i })
+end
 rex.bind("alt+h", "client.tab.previous")
 rex.bind("alt+j", "client.tab.move", { direction = "backward" })
 rex.bind("alt+k", "client.tab.move", { direction = "forward" })
