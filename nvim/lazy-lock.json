@@ -40,6 +40,6 @@
   "trouble.nvim": { "branch": "main", "commit": "2013559c707ee997a205b29fb21cdde058bb9ad7" },
   "vim-devicons": { "branch": "master", "commit": "71f239af28b7214eebb60d4ea5bd040291fb7e33" },
   "vim-ripgrep": { "branch": "master", "commit": "2bb2425387b449a0cd65a54ceb85e123d7a320b8" },
-  "winter-nvim": { "branch": "master", "commit": "ad7bca7c37c51bbb6d0aad06e5ae1f86ecde1d09" },
+  "winter-nvim": { "branch": "master", "commit": "ad6ad22cb9c0442ccd4e58e08a680d7a61c1efde" },
   "witch-line": { "branch": "main", "commit": "eed1550d0947da701e72f9816dd3b759081285fb" }
 }
