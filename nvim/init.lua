@@ -38,6 +38,7 @@ vim.api.nvim_exec2('source ' .. configPath .. '/vim/mruclose.vim', {})
 vim.api.nvim_exec2('source ' .. configPath .. '/vim/keys.vim', {})
 
 require('custom.orchid-velvet').setup()
+require('custom.picker-focus').setup()
 
 -- If there are local vim files, source those
 local localVim = vim.fn.expand(configPath .. '/local.vim')
