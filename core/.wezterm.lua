@@ -104,8 +104,6 @@ config.keys = merge({
     { mods = 'CTRL',       key = 'e', action = wezterm.action.ScrollByLine(1) },
 
     { mods = 'CTRL',       key = 'h', action = wezterm.action.ActivatePaneDirection('Left') },
-    { mods = 'CTRL',       key = 'j', action = wezterm.action.ActivatePaneDirection('Down') },
-    { mods = 'CTRL',       key = 'k', action = wezterm.action.ActivatePaneDirection('Up') },
     { mods = 'CTRL',       key = 'l', action = wezterm.action.ActivatePaneDirection('Right') },
     { mods = 'CTRL|SHIFT', key = 'h', action = wezterm.action.AdjustPaneSize({ 'Left', 1 }) },
     { mods = 'CTRL|SHIFT', key = 'j', action = wezterm.action.AdjustPaneSize({ 'Down', 1 }) },
