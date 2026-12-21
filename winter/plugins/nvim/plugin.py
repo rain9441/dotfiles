@@ -11,19 +11,22 @@ Actions (all on the feature-worktree grid unless noted):
      standalone repository when the standalone panel is focused. On winter
      builds without multi-scope action support this splits into two bindings:
      `o` for a worktree and `O` for a standalone repository.
-  a  CodeDiff vs origin/<main>
+  a  CodeDiff vs origin/<main>, where <main> is the repo's own main branch
   e  CodeDiff vs HEAD~1
   d  CodeDiff uncommitted
   f  CodeDiff vs closest sibling environment
   u  CodeDiff local vs remote tracking branch
-  A  CodeDiff whole feature env vs main (merge-base), all repos
+  A  CodeDiff whole feature env vs each repo's own main (merge-base), all repos
   S  CodeDiff whole feature env vs master (merge-base), all repos
   D  CodeDiff whole feature env uncommitted (working tree), all repos
+
+"A repo's own main" is winter's per-repo `main_branch` (e.g. `dev` for
+se-platform), falling back to the repo's origin/HEAD.
 
 The A/S/D actions aggregate every project-repo worktree in the focused
 environment into one multi-repo CodeDiff session. A/S use codediff's
 `diff_repos` Lua API: each repo is diffed from its merge-base with the target
-branch (origin/main for A, origin/master for S) to HEAD — the committed work
+branch (each repo's own main for A, origin/master for S) to HEAD — the committed work
 the feature env is ahead on. This is a revision-to-revision diff: uncommitted
 working-tree changes are NOT included, and a repo lacking the target branch is
 skipped. D is the working-tree counterpart (the env-wide version of `d`): it
@@ -160,7 +163,7 @@ class NvimPlugin:
                 name="codediff-env-main",
                 scope=ActionScope.feature_worktree,
                 key="A",
-                description="CodeDiff whole env vs main",
+                description="CodeDiff whole env vs each repo's main",
                 handler=self._handle_codediff_env_main,
             ),
             TuiAction(
@@ -423,8 +426,15 @@ class NvimPlugin:
     # ------------------------------------------------------------------ #
 
     def _handle_codediff_main(self, ctx: FeatureWorktreeContext | ActionInvocation) -> None:
+        """Diff vs the repo's OWN main branch (e.g. `dev` for se-platform):
+        winter's per-repo `main_branch`, else origin/HEAD, else the workspace
+        default."""
         repo_path = str(ctx.worktree.path)
-        main_branch = ctx.worktree.workspace.main_branch
+        main_branch = (
+            getattr(ctx.worktree.repository, "main_branch", None)
+            or self._origin_head_branch(repo_path)
+            or ctx.worktree.workspace.main_branch
+        )
         self._launch_codediff(repo_path, f"origin/{main_branch}")
 
     def _handle_codediff_head1(self, ctx: FeatureWorktreeContext | ActionInvocation) -> None:
@@ -493,7 +503,7 @@ class NvimPlugin:
     # ------------------------------------------------------------------ #
 
     def _handle_codediff_env_main(self, ctx: FeatureWorktreeContext | ActionInvocation) -> None:
-        self._handle_codediff_env(ctx, "main")
+        self._handle_codediff_env(ctx, None)
 
     def _handle_codediff_env_master(self, ctx: FeatureWorktreeContext | ActionInvocation) -> None:
         self._handle_codediff_env(ctx, "master")
@@ -521,11 +531,15 @@ class NvimPlugin:
         self._launch_codediff_repos_uncommitted(roots, notify)
 
     def _handle_codediff_env(
-        self, ctx: FeatureWorktreeContext | ActionInvocation, main_branch: str
+        self, ctx: FeatureWorktreeContext | ActionInvocation, main_branch: str | None
     ) -> None:
         """Aggregate every project-repo worktree in the focused env into ONE
         multi-repo CodeDiff, each repo diffed from its merge-base with
         origin/<main_branch> to HEAD — the committed work the env is ahead on.
+
+        `main_branch=None` diffs each repo against its OWN main branch: winter's
+        configured `main_branch` for the repo (e.g. `dev` for se-platform), or,
+        when the context doesn't carry it, the repo's `origin/HEAD`.
 
         This is a revision-to-revision diff: uncommitted working-tree changes
         are NOT included. A repo that lacks origin/<main_branch> (e.g. a `main`
@@ -537,23 +551,37 @@ class NvimPlugin:
             self._notify_nvim("No feature-environment worktrees found for multi-repo diff")
             return
 
+        label = main_branch or "each repo's main"
         specs: list[tuple[str, str]] = []
         skipped = 0
-        for root, _repo_main in worktrees:
-            base = self._merge_base_with(root, main_branch)
+        for root, repo_main in worktrees:
+            branch = main_branch or repo_main or self._origin_head_branch(root)
+            base = self._merge_base_with(root, branch) if branch else None
             if base is None:
                 skipped += 1
                 continue
             specs.append((root, base))
 
         if not specs:
-            self._notify_nvim(f"No repos with an origin/{main_branch} base for multi-repo diff")
+            self._notify_nvim(f"No repos with an origin/{label} base for multi-repo diff")
             return
 
-        notify = f"Multi-repo diff: {len(specs)} repo(s) vs {main_branch}"
+        notify = f"Multi-repo diff: {len(specs)} repo(s) vs {label}"
         if skipped:
-            notify += f" ({skipped} skipped — no origin/{main_branch})"
+            notify += f" ({skipped} skipped — no origin/{label})"
         self._launch_codediff_repos(specs, notify)
+
+    @staticmethod
+    def _origin_head_branch(root: str) -> str | None:
+        """The branch origin/HEAD points at (e.g. 'dev'), or None if unset."""
+        try:
+            ref = subprocess.check_output(
+                ["git", "-C", root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+                stderr=subprocess.DEVNULL,
+            ).decode().strip()
+        except subprocess.CalledProcessError:
+            return None
+        return ref.removeprefix("origin/") or None
 
     def _env_worktree_roots(self, ctx: FeatureWorktreeContext | ActionInvocation) -> list[tuple[str, str | None]]:
         """Return (worktree_path, repo_main_branch_or_None) for every project
