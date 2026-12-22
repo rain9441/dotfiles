@@ -23,9 +23,10 @@ A PR is matched on the branch a worktree *pushes to*, never the local branch nam
 branches are called `alpha`, `beta`, … and track a differently named remote branch. A worktree
 tracking its repo's main branch has no PR of its own and is skipped without asking GitHub.
 
-One `gh api graphql` call covers every checked-out branch of a repo, across all environments. It runs
-on a background thread, so a refresh shows the last known status and picks up the answer next time;
-only a branch never looked up before makes the refresh wait, for at most `FIRST_LOOKUP_WAIT` seconds.
+One `gh api graphql` call covers every checked-out branch of a repo, across all environments, and at
+most one more fetches the checks and reviews of the open PRs that need them. They run on a
+background thread, so a refresh shows the last known status and picks up the answer next time; only
+a branch never looked up before makes the refresh wait, for at most `FIRST_LOOKUP_WAIT` seconds.
 """
 
 from __future__ import annotations
@@ -66,6 +67,10 @@ logger = logging.getLogger(__name__)
 MAX_AGE = 20.0
 FIRST_LOOKUP_WAIT = 4.0
 GH_TIMEOUT = 15.0
+# The follow-up call for checks and reviews: short, because the PRs already fetched wait for it.
+DETAILS_TIMEOUT = 5.0
+# Rulesets hardly ever change, so they are asked for far less often than the PRs.
+RULES_MAX_AGE = 3600.0
 
 # GitHub's Primer palette (dark theme).
 GREEN = "#3fb950"
@@ -83,10 +88,27 @@ _GITHUB_REMOTE = re.compile(
 # `contexts` alongside it makes GitHub compute it afresh.
 _PR_FIELDS = """
 fragment pr on PullRequest {
-  number url state isDraft isCrossRepository reviewDecision mergeable mergeStateStatus
+  number url state isDraft isCrossRepository reviewDecision mergeable mergeStateStatus baseRefName
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 1) { totalCount } } } } }
 }
 """
+_CHECKS = """commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) {
+  totalCount
+  nodes {
+    __typename
+    ... on CheckRun {
+      databaseId name status conclusion checkSuite { workflowRun { databaseId event workflow { databaseId } } }
+    }
+    ... on StatusContext { state }
+  }
+} } } } }"""
+_REVIEWS = "latestOpinionatedReviews(first: 50, writersOnly: true) { nodes { state } }"
+_RULES = """rules(first: 50) { nodes {
+  type parameters { ... on PullRequestParameters { requiredApprovingReviewCount } }
+} }"""
+
+# Approvals the rulesets require and when that was asked, keyed by base branch.
+Rules = dict[str, tuple[int, float]]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -114,6 +136,7 @@ class RepoPrs:
     """What is known about one repo's PRs, keyed by remote branch; `None` means the branch has no PR."""
 
     prs: dict[str, PullRequest | None] = dataclasses.field(default_factory=dict)
+    rules: Rules = dataclasses.field(default_factory=dict)
     asked_at: float | None = None
     failed: bool = False
     inflight: threading.Thread | None = None
@@ -250,8 +273,33 @@ class GitHubError(Exception):
     pass
 
 
-def fetch_prs(owner: str, name: str, branches: list[str]) -> dict[str, PullRequest | None]:
-    """The PR for each branch: the open one, else the most recent, else `None`."""
+def _graphql(owner: str, name: str, selection: str, fragments: str = "", timeout: float = GH_TIMEOUT) -> dict:
+    """The `repository` object GitHub answers with."""
+    query = f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {selection} }} }}{fragments}"
+    try:
+        result = subprocess.run(
+            ["gh", "api", "graphql", "-f", f"query={query}"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env={**os.environ, "GH_PROMPT_DISABLED": "1"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GitHubError(str(exc)) from exc
+    if result.returncode != 0:
+        raise GitHubError(result.stderr.strip() or f"gh exited {result.returncode}")
+    return json.loads(result.stdout)["data"]["repository"]
+
+
+def fetch_prs(
+    owner: str, name: str, branches: list[str], rules: Rules | None = None
+) -> dict[str, PullRequest | None]:
+    """The PR for each branch: the open one, else the most recent, else `None`.
+
+    Without `rules` the checks and review are GitHub's own verdicts; with it, `_add_details` corrects
+    them and brings `rules` up to date in place.
+    """
     if not branches:
         return {}
     lookups = "\n".join(
@@ -259,33 +307,26 @@ def fetch_prs(owner: str, name: str, branches: list[str]) -> dict[str, PullReque
         " orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...pr } }"
         for i, branch in enumerate(branches)
     )
-    query = (
-        f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {lookups} }} }}{_PR_FIELDS}"
-    )
+    repository = _graphql(owner, name, lookups, _PR_FIELDS)
+    nodes = {branch: _pick(repository[f"b{i}"]["nodes"]) for i, branch in enumerate(branches)}
+    prs = {branch: _to_pull_request(node) if node else None for branch, node in nodes.items()}
+    if rules is None:
+        return prs
+    bases = {node["number"]: node["baseRefName"] for node in nodes.values() if node}
     try:
-        result = subprocess.run(
-            ["gh", "api", "graphql", "-f", f"query={query}"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=GH_TIMEOUT,
-            env={**os.environ, "GH_PROMPT_DISABLED": "1"},
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise GitHubError(str(exc)) from exc
-    if result.returncode != 0:
-        raise GitHubError(result.stderr.strip() or f"gh exited {result.returncode}")
-
-    repository = json.loads(result.stdout)["data"]["repository"]
-    return {branch: _pick(repository[f"b{i}"]["nodes"]) for i, branch in enumerate(branches)}
+        return _add_details(owner, name, prs, bases, rules)
+    except (GitHubError, ValueError, KeyError, IndexError, TypeError) as exc:
+        logger.debug("pull request details lookup failed for %s/%s: %s", owner, name, exc)
+        return prs
 
 
-def _pick(nodes: list[dict]) -> PullRequest | None:
+def _pick(nodes: list[dict]) -> dict | None:
     # A fork's PR can share our branch name without being ours.
     own = [node for node in nodes if not node["isCrossRepository"]]
-    node = next((n for n in own if n["state"] == "OPEN"), own[0] if own else None)
-    if node is None:
-        return None
+    return next((n for n in own if n["state"] == "OPEN"), own[0] if own else None)
+
+
+def _to_pull_request(node: dict) -> PullRequest:
     commits = node["commits"]["nodes"]
     rollup = commits[0]["commit"]["statusCheckRollup"] if commits else None
     return PullRequest(
@@ -298,6 +339,111 @@ def _pick(nodes: list[dict]) -> PullRequest | None:
         merge_state=node["mergeStateStatus"],
         checks=rollup["state"] if rollup else None,
     )
+
+
+def _add_details(
+    owner: str, name: str, prs: dict[str, PullRequest | None], bases: dict[int, str], rules: Rules
+) -> dict[str, PullRequest | None]:
+    """Correct the two verdicts GitHub gets wrong for a badge, with one more call covering only the PRs
+    that need it:
+
+    - checks: a run cancelled in favour of a newer one still makes the rollup FAILURE (`failed_checks`).
+    - review: `reviewDecision` is null while a review only a ruleset requires is missing (`ruleset_review`).
+    """
+    now = time.monotonic()
+    open_prs = [pr for pr in prs.values() if pr and pr.state == "OPEN"]
+    failing = {pr.number for pr in open_prs if pr.checks == "FAILURE"}
+    undecided = {pr.number for pr in open_prs if not pr.review}
+    stale = sorted(
+        base for base in {bases[n] for n in undecided} if base not in rules or now - rules[base][1] >= RULES_MAX_AGE
+    )
+    lookups = [
+        *(f"c{n}: pullRequest(number: {n}) {{ {_CHECKS} }}" for n in sorted(failing)),
+        *(f"v{n}: pullRequest(number: {n}) {{ {_REVIEWS} }}" for n in sorted(undecided)),
+        *(
+            f"r{i}: ref(qualifiedName: {json.dumps(f'refs/heads/{base}')}) {{ {_RULES} }}"
+            for i, base in enumerate(stale)
+        ),
+    ]
+    if not lookups:
+        return prs
+    answer = _graphql(owner, name, "\n".join(lookups), timeout=DETAILS_TIMEOUT)
+    known = {
+        **rules,
+        **{base: (_required_approvals(answer[f"r{i}"]), now) for i, base in enumerate(stale)},
+    }
+
+    def corrected(pr: PullRequest) -> PullRequest:
+        checks, review = pr.checks, pr.review
+        if pr.number in failing:
+            commits = answer[f"c{pr.number}"]["commits"]["nodes"]
+            rollup = commits[0]["commit"]["statusCheckRollup"] if commits else None
+            checks = failed_checks(rollup["contexts"] if rollup else None)
+        if pr.number in undecided:
+            reviews = (answer[f"v{pr.number}"]["latestOpinionatedReviews"] or {}).get("nodes") or []
+            review = ruleset_review([r["state"] for r in reviews], known[bases[pr.number]][0])
+        return dataclasses.replace(pr, checks=checks, review=review)
+
+    result = {branch: corrected(pr) if pr else None for branch, pr in prs.items()}
+    rules.update(known)
+    return result
+
+
+def failed_checks(contexts: dict | None) -> str:
+    """What a FAILURE rollup amounts to once superseded cancellations are left out: runs a concurrency
+    group cancelled in favour of a newer workflow run (same workflow, event and job) that did not skip
+    the job. Every other failure counts."""
+    if not contexts or contexts["totalCount"] > len(contexts["nodes"]):
+        return "FAILURE"
+
+    def workflow_run(context: dict) -> dict | None:
+        return (context.get("checkSuite") or {}).get("workflowRun")
+
+    def superseded(old: dict) -> bool:
+        old_run = workflow_run(old)
+        if old["conclusion"] != "CANCELLED" or not old_run:
+            return False
+        return any(
+            (run := workflow_run(other)) is not None
+            and run["databaseId"] > old_run["databaseId"]
+            and run["workflow"]["databaseId"] == old_run["workflow"]["databaseId"]
+            and run["event"] == old_run["event"]
+            and other["name"] == old["name"]
+            and other["conclusion"] != "SKIPPED"
+            for other in contexts["nodes"]
+        )
+
+    pending = False
+    for context in contexts["nodes"]:
+        if context["__typename"] == "StatusContext":
+            if context["state"] in ("PENDING", "EXPECTED"):
+                pending = True
+            elif context["state"] != "SUCCESS":
+                return "FAILURE"
+        elif context["status"] != "COMPLETED":
+            pending = True
+        elif context["conclusion"] not in ("SUCCESS", "NEUTRAL", "SKIPPED") and not superseded(context):
+            return "FAILURE"
+    return "PENDING" if pending else "SUCCESS"
+
+
+def _required_approvals(ref: dict | None) -> int:
+    rules = ((ref or {}).get("rules") or {}).get("nodes") or []
+    counts = [
+        (rule["parameters"] or {}).get("requiredApprovingReviewCount") or 0
+        for rule in rules
+        if rule["type"] == "PULL_REQUEST"
+    ]
+    return max(counts, default=0)
+
+
+def ruleset_review(reviews: list[str], required: int) -> str | None:
+    """The `reviewDecision` GitHub leaves out, judged from the approvals the base branch's rulesets require."""
+    if "CHANGES_REQUESTED" in reviews:
+        return "CHANGES_REQUESTED"
+    if required == 0:
+        return None
+    return "APPROVED" if reviews.count("APPROVED") >= required else "REVIEW_REQUIRED"
 
 
 class PrCache:
@@ -338,7 +484,7 @@ class PrCache:
         try:
             slug = _github_slug(path, branch.remote)
             branches = (_checked_out_branches(path, branch.remote) | {branch.name}) - {main}
-            prs = fetch_prs(*slug, sorted(branches)) if slug else dict.fromkeys(branches)
+            prs = fetch_prs(*slug, sorted(branches), entry.rules) if slug else dict.fromkeys(branches)
         except Exception as exc:
             logger.debug("pull request lookup failed for %s: %s", path, exc)
         finally:

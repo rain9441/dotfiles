@@ -28,9 +28,11 @@
  * branches are called `alpha`, `beta`, … and track a differently named remote branch. A worktree tracking its repo's
  * main branch, or tracking nothing, has no PR of its own and is skipped without asking GitHub.
  *
- * One `gh api graphql` call per repository covers every checked-out branch of it, across all environments; the repos
- * are asked in parallel. Answers are kept under ${XDG_CACHE_HOME:-~/.cache}/winter-github-plugin/: an answer (or a
- * failure) younger than FRESH_MS is reused without asking again, and the last answer is what a failed lookup shows.
+ * One `gh api graphql` call per repository covers every checked-out branch of it, across all environments, and at
+ * most one more fetches the checks and reviews of the open PRs that need them; the repos are asked in parallel.
+ * Answers are kept under ${XDG_CACHE_HOME:-~/.cache}/winter-github-plugin/: an answer (or a failure) younger than
+ * FRESH_MS is reused without asking again, and the last answer is what a failed lookup shows. How many approvals a
+ * base branch's rulesets require is kept there too, for RULES_FRESH_MS.
  */
 
 import { execFile, spawn } from "node:child_process";
@@ -41,6 +43,8 @@ import { join } from "node:path";
 // Below the dashboard's 30s refresh, so each automatic refresh asks once, while the observations of one refresh
 // (overview chunks, environment detail) share one answer.
 const FRESH_MS = 20_000;
+// Rulesets hardly ever change, so they are asked for far less often than the PRs.
+const RULES_FRESH_MS = 60 * 60_000;
 // An action and an observation batch each have 10 seconds from spawn before the dashboard kills the program. Every
 // child process is given only what is left of DEADLINE_MS, so a hung `git` or `gh` is abandoned early enough to still
 // answer with the failure and the last known status.
@@ -75,6 +79,8 @@ interface RepoCache {
   failedAt: number | null;
   failure: string | null;
   prs: Record<string, PullRequest | null>;
+  /** Approvals the rulesets require, keyed by base branch. */
+  rules: Record<string, { approvals: number; askedAt: number }>;
 }
 
 interface Slug {
@@ -248,39 +254,22 @@ async function githubSlug(path: string, remote: string): Promise<Slug | null> {
 // alongside it makes GitHub compute it afresh.
 const PR_FIELDS = `
 fragment pr on PullRequest {
-  number url state isDraft isCrossRepository reviewDecision mergeable mergeStateStatus
+  number url state isDraft isCrossRepository reviewDecision mergeable mergeStateStatus baseRefName
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 1) { totalCount } } } } }
 }`;
+const CHECKS =
+  "commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes { __typename" +
+  " ... on CheckRun { databaseId name status conclusion" +
+  " checkSuite { workflowRun { databaseId event workflow { databaseId } } } }" +
+  " ... on StatusContext { state } } } } } } }";
+const REVIEWS = "latestOpinionatedReviews(first: 50, writersOnly: true) { nodes { state } }";
+const RULES =
+  "rules(first: 50) { nodes { type parameters { ... on PullRequestParameters { requiredApprovingReviewCount } } } }";
 
-type FetchResult = { ok: true; prs: Record<string, PullRequest | null> } | { ok: false; error: string };
-
-/** The PR for each branch: the open one, else the most recent, else null. */
-async function fetchPrs(slug: Slug, branches: string[]): Promise<FetchResult> {
-  if (branches.length === 0) return { ok: true, prs: {} };
-  const lookups = branches
-    .map(
-      (branch, i) =>
-        `b${i}: pullRequests(headRefName: ${JSON.stringify(branch)}, first: 10,` +
-        " orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...pr } }",
-    )
-    .join("\n");
-  const query =
-    `query { repository(owner: ${JSON.stringify(slug.owner)}, name: ${JSON.stringify(slug.name)}) { ${lookups} } }` +
-    PR_FIELDS;
-  const env = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
-  const result = await run("gh", ["api", "graphql", "-f", `query=${query}`], timeLeft(), env);
-  if (!result.ok) return { ok: false, error: result.stderr || "gh failed" };
-  try {
-    const repository = JSON.parse(result.stdout).data.repository;
-    const prs: Record<string, PullRequest | null> = {};
-    branches.forEach((branch, i) => {
-      prs[branch] = pick(repository[`b${i}`].nodes);
-    });
-    return { ok: true, prs };
-  } catch (error) {
-    return { ok: false, error: `unexpected answer from GitHub: ${String(error)}` };
-  }
-}
+type Rules = RepoCache["rules"];
+type FetchResult =
+  | { ok: true; prs: Record<string, PullRequest | null>; rules: Rules }
+  | { ok: false; error: string };
 
 interface PrNode {
   number: number;
@@ -291,15 +280,79 @@ interface PrNode {
   reviewDecision: string | null;
   mergeable: string;
   mergeStateStatus: string;
+  baseRefName: string;
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 }
 
-function pick(nodes: PrNode[]): PullRequest | null {
+type CheckContext =
+  | {
+      __typename: "CheckRun";
+      databaseId: number;
+      name: string;
+      status: string;
+      conclusion: string | null;
+      checkSuite: {
+        workflowRun: { databaseId: number; event: string; workflow: { databaseId: number } } | null;
+      } | null;
+    }
+  | { __typename: "StatusContext"; state: string };
+
+interface Contexts {
+  totalCount: number;
+  nodes: CheckContext[];
+}
+
+interface RuleNode {
+  type: string;
+  parameters: { requiredApprovingReviewCount?: number } | null;
+}
+
+function graphql(slug: Slug, selection: string, fragments = ""): Promise<Ran> {
+  const query =
+    `query { repository(owner: ${JSON.stringify(slug.owner)}, name: ${JSON.stringify(slug.name)}) { ${selection} } }` +
+    fragments;
+  const env = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
+  return run("gh", ["api", "graphql", "-f", `query=${query}`], timeLeft(), env);
+}
+
+/**
+ * The PR for each branch: the open one, else the most recent, else null. With `rules` null the checks and review are
+ * GitHub's own verdicts; otherwise `addDetails` corrects them.
+ */
+async function fetchPrs(slug: Slug, branches: string[], rules: Rules | null): Promise<FetchResult> {
+  if (branches.length === 0) return { ok: true, prs: {}, rules: rules ?? {} };
+  const lookups = branches
+    .map(
+      (branch, i) =>
+        `b${i}: pullRequests(headRefName: ${JSON.stringify(branch)}, first: 10,` +
+        " orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...pr } }",
+    )
+    .join("\n");
+  const result = await graphql(slug, lookups, PR_FIELDS);
+  if (!result.ok) return { ok: false, error: result.stderr || "gh failed" };
+  try {
+    const repository = JSON.parse(result.stdout).data.repository;
+    const prs: Record<string, PullRequest | null> = {};
+    const open: Open[] = [];
+    branches.forEach((branch, i) => {
+      const node = pick(repository[`b${i}`].nodes);
+      const pr = node && toPullRequest(node);
+      prs[branch] = pr;
+      if (node && pr?.state === "OPEN") open.push({ pr, base: node.baseRefName });
+    });
+    return { ok: true, prs, rules: rules === null ? {} : await addDetails(slug, open, rules) };
+  } catch (error) {
+    return { ok: false, error: `unexpected answer from GitHub: ${String(error)}` };
+  }
+}
+
+function pick(nodes: PrNode[]): PrNode | null {
   // A fork's PR can share our branch name without being ours.
   const own = nodes.filter((node) => !node.isCrossRepository);
-  const node = own.find((n) => n.state === "OPEN") ?? own[0];
-  if (!node) return null;
-  const commit = node.commits.nodes[0]?.commit;
+  return own.find((n) => n.state === "OPEN") ?? own[0] ?? null;
+}
+
+function toPullRequest(node: PrNode): PullRequest {
   return {
     number: node.number,
     url: node.url,
@@ -308,8 +361,108 @@ function pick(nodes: PrNode[]): PullRequest | null {
     review: node.reviewDecision ?? null,
     mergeable: node.mergeable,
     mergeState: node.mergeStateStatus,
-    checks: commit?.statusCheckRollup?.state ?? null,
+    checks: node.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
   };
+}
+
+interface Open {
+  pr: PullRequest;
+  base: string;
+}
+
+/**
+ * Correct, in place, the two verdicts GitHub gets wrong for a badge, with one more call covering only the PRs that
+ * need it, and return the rules now known:
+ *
+ * - checks: a run cancelled in favour of a newer one still makes the rollup FAILURE (see `failedChecks`).
+ * - review: `reviewDecision` is null while a review that only a ruleset requires is missing (see `rulesetReview`).
+ *
+ * When the call fails, GitHub's verdicts and the known rules stand.
+ */
+async function addDetails(slug: Slug, open: Open[], rules: Rules): Promise<Rules> {
+  const now = Date.now();
+  const failing = open.filter(({ pr }) => pr.checks === "FAILURE");
+  const undecided = open.filter(({ pr }) => !pr.review);
+  const stale = [...new Set(undecided.map(({ base }) => base))].filter(
+    (base) => !rules[base] || now - rules[base].askedAt >= RULES_FRESH_MS,
+  );
+  const lookups = [
+    ...failing.map(({ pr }) => `c${pr.number}: pullRequest(number: ${pr.number}) { ${CHECKS} }`),
+    ...undecided.map(({ pr }) => `v${pr.number}: pullRequest(number: ${pr.number}) { ${REVIEWS} }`),
+    ...stale.map((base, i) => `r${i}: ref(qualifiedName: ${JSON.stringify(`refs/heads/${base}`)}) { ${RULES} }`),
+  ];
+  if (lookups.length === 0) return rules;
+  const result = await graphql(slug, lookups.join("\n"));
+  if (!result.ok) return rules;
+  try {
+    const answer = JSON.parse(result.stdout).data.repository;
+    const known = { ...rules };
+    stale.forEach((base, i) => {
+      known[base] = { approvals: requiredApprovals(answer[`r${i}`]?.rules?.nodes ?? []), askedAt: now };
+    });
+    const checks = failing.map(({ pr }) =>
+      failedChecks(answer[`c${pr.number}`].commits.nodes[0]?.commit.statusCheckRollup?.contexts),
+    );
+    const reviews = undecided.map(({ pr, base }) =>
+      rulesetReview(answer[`v${pr.number}`].latestOpinionatedReviews?.nodes ?? [], known[base].approvals),
+    );
+    failing.forEach(({ pr }, i) => (pr.checks = checks[i]));
+    undecided.forEach(({ pr }, i) => (pr.review = reviews[i]));
+    return known;
+  } catch {
+    return rules;
+  }
+}
+
+/**
+ * What a FAILURE rollup amounts to once superseded cancellations are left out: runs a concurrency group cancelled in
+ * favour of a newer workflow run (same workflow, event and job) that did not skip the job. Every other failure counts.
+ */
+function failedChecks(contexts: Contexts | null | undefined): string {
+  if (!contexts || contexts.totalCount > contexts.nodes.length) return "FAILURE";
+  const superseded = (old: CheckContext) => {
+    const oldRun = old.__typename === "CheckRun" ? old.checkSuite?.workflowRun : null;
+    if (old.__typename !== "CheckRun" || old.conclusion !== "CANCELLED" || !oldRun) return false;
+    return contexts.nodes.some((other) => {
+      const run = other.__typename === "CheckRun" ? other.checkSuite?.workflowRun : null;
+      return (
+        other.__typename === "CheckRun" &&
+        !!run &&
+        run.databaseId > oldRun.databaseId &&
+        run.workflow.databaseId === oldRun.workflow.databaseId &&
+        run.event === oldRun.event &&
+        other.name === old.name &&
+        other.conclusion !== "SKIPPED"
+      );
+    });
+  };
+
+  let pending = false;
+  for (const context of contexts.nodes) {
+    if (context.__typename === "StatusContext") {
+      if (context.state === "PENDING" || context.state === "EXPECTED") pending = true;
+      else if (context.state !== "SUCCESS") return "FAILURE";
+    } else if (context.status !== "COMPLETED") pending = true;
+    else if (!["SUCCESS", "NEUTRAL", "SKIPPED"].includes(context.conclusion ?? "") && !superseded(context)) {
+      return "FAILURE";
+    }
+  }
+  return pending ? "PENDING" : "SUCCESS";
+}
+
+function requiredApprovals(rules: RuleNode[]): number {
+  const counts = rules
+    .filter((rule) => rule.type === "PULL_REQUEST")
+    .map((rule) => rule.parameters?.requiredApprovingReviewCount ?? 0);
+  return Math.max(0, ...counts);
+}
+
+/** The `reviewDecision` GitHub leaves out, judged from the approvals the base branch's rulesets require. */
+function rulesetReview(reviews: { state: string }[], required: number): string | null {
+  if (reviews.some((review) => review.state === "CHANGES_REQUESTED")) return "CHANGES_REQUESTED";
+  if (required === 0) return null;
+  const approvals = reviews.filter((review) => review.state === "APPROVED").length;
+  return approvals >= required ? "APPROVED" : "REVIEW_REQUIRED";
 }
 
 // --------------------------------------------------------------------------- //
@@ -329,9 +482,9 @@ function cacheFile(slug: Slug): string {
 function readCache(slug: Slug): RepoCache {
   try {
     const cached = JSON.parse(readFileSync(cacheFile(slug), "utf8"));
-    return { askedAt: null, failedAt: null, failure: null, prs: {}, ...cached };
+    return { askedAt: null, failedAt: null, failure: null, prs: {}, rules: {}, ...cached };
   } catch {
-    return { askedAt: null, failedAt: null, failure: null, prs: {} };
+    return { askedAt: null, failedAt: null, failure: null, prs: {}, rules: {} };
   }
 }
 
@@ -355,9 +508,9 @@ async function lookup(slug: Slug, branches: string[], wanted: string[]): Promise
   const failedLast = cache.failedAt !== null && (cache.askedAt === null || cache.failedAt > cache.askedAt);
   if (failedLast ? fresh(cache.failedAt) : fresh(cache.askedAt) && wanted.every((b) => b in cache.prs)) return cache;
 
-  const result = await fetchPrs(slug, branches);
+  const result = await fetchPrs(slug, branches, cache.rules);
   const updated: RepoCache = result.ok
-    ? { askedAt: now, failedAt: null, failure: null, prs: result.prs }
+    ? { askedAt: now, failedAt: null, failure: null, prs: result.prs, rules: result.rules }
     : { ...cache, failedAt: now, failure: result.error };
   writeCache(slug, updated);
   return updated;
@@ -470,7 +623,7 @@ async function prUrl(repository: Repository): Promise<string | null> {
     const known = readCache(slug).prs[upstream.branch] ?? null;
     if (known?.state === "OPEN") return known.url;
     // Ask again rather than trust a cached "no PR": it may have been opened seconds ago.
-    const result = await fetchPrs(slug, [upstream.branch]);
+    const result = await fetchPrs(slug, [upstream.branch], null);
     const pr = result.ok ? result.prs[upstream.branch] : known;
     if (pr) return pr.url;
   }
