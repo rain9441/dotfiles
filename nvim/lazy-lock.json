@@ -2,7 +2,7 @@
   "Comment.nvim": { "branch": "master", "commit": "e30b7f2008e52442154b66f7c519bfd2f1e32acb" },
   "blame.nvim": { "branch": "main", "commit": "179da7aaacce7c52874af636255ede72dd6fe796" },
   "blink.cmp": { "branch": "main", "commit": "78336bc89ee5365633bcf754d93df01678b5c08f" },
-  "codediff.nvim": { "branch": "main", "commit": "7114c4d74d7df78b8e66e7a58b1b0828026f7378" },
+  "codediff.nvim": { "branch": "main", "commit": "696c78abbc9602905f4b0942659d3b70365db5d7" },
   "deadcolumn.nvim": { "branch": "master", "commit": "3610f79f69d0a1c5be2f00c567474a4577bd4ca8" },
   "dracula.nvim": { "branch": "main", "commit": "ae752c13e95fb7c5f58da4b5123cb804ea7568ee" },
   "friendly-snippets": { "branch": "main", "commit": "7a1c9f7897a4eb078b157a04c7af81e5869215b1" },
