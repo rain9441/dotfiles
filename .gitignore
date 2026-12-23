@@ -4,6 +4,9 @@ local.vim
 # winter: never track machine-local config (may hold secrets) or python bytecode
 winter/config.local.toml
 
+# winter fleet: hub sign-in tokens
+winter/fleet/
+
 __pycache__/
 *.pyc
 
