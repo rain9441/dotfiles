@@ -66,6 +66,25 @@ local nvim_tmux_patterns = merge({ nvim_patterns, { 'tmux$', 'opencode$', 'openc
 local function whenNotNvim(keys) return whenNotInProcess(keys, nvim_patterns) end
 local function whenNotNvimNorTmux(keys) return whenNotInProcess(keys, nvim_tmux_patterns) end
 
+-- Claude Code's fullscreen UI owns its scrolling and hardcodes Ctrl+D to exit, so translate the
+-- scroll keys into input it understands. Its classic renderer still uses WezTerm's scrollback.
+local function isClaudeFullscreen(pane)
+  if not pane:is_alt_screen_active() then return false end
+  local process_name = pane:get_foreground_process_name() or ''
+  return process_name:match('claude[/\\]versions[/\\]') ~= nil or process_name:match('claude$') ~= nil
+end
+
+local function claudeScroll(keys)
+  local bindings = whenNotNvimNorTmux(keys)
+  for ix, key_info in pairs(keys) do
+    local fallback = bindings[ix].action
+    bindings[ix].action = wezterm.action_callback(function(window, pane)
+      window:perform_action(isClaudeFullscreen(pane) and key_info.claude or fallback, pane)
+    end)
+  end
+  return bindings
+end
+
 config.keys = merge({
   {
     { mods = 'ALT', key = '1', action = wezterm.action.ActivateTab(0) },
@@ -97,12 +116,14 @@ config.keys = merge({
     { mods = 'CTRL', key = '9', action = wezterm.action.ActivateTab(8) },
     { mods = 'CTRL|SHIFT', key = 'p', action = wezterm.action.ActivateCommandPalette },
   }),
+  claudeScroll({
+    { mods = 'CTRL', key = 'u', action = wezterm.action.ScrollByPage(-0.7), claude = wezterm.action.SendKey({ key = 'PageUp' }) },
+    { mods = 'CTRL', key = 'd', action = wezterm.action.ScrollByPage(0.7),  claude = wezterm.action.SendKey({ key = 'PageDown' }) },
+    -- Bound to scroll:lineUp / scroll:lineDown in ~/.claude/keybindings.json
+    { mods = 'CTRL', key = 'y', action = wezterm.action.ScrollByLine(-1),   claude = wezterm.action.SendKey({ mods = 'CTRL', key = 'y' }) },
+    { mods = 'CTRL', key = 'e', action = wezterm.action.ScrollByLine(1),    claude = wezterm.action.SendKey({ mods = 'CTRL', key = 'e' }) },
+  }),
   whenNotNvimNorTmux({
-    { mods = 'CTRL',       key = 'u', action = wezterm.action.ScrollByPage(-0.7) },
-    { mods = 'CTRL',       key = 'd', action = wezterm.action.ScrollByPage(0.7) },
-    { mods = 'CTRL',       key = 'y', action = wezterm.action.ScrollByLine(-1) },
-    { mods = 'CTRL',       key = 'e', action = wezterm.action.ScrollByLine(1) },
-
     { mods = 'CTRL',       key = 'h', action = wezterm.action.ActivatePaneDirection('Left') },
     { mods = 'CTRL',       key = 'l', action = wezterm.action.ActivatePaneDirection('Right') },
     { mods = 'CTRL|SHIFT', key = 'h', action = wezterm.action.AdjustPaneSize({ 'Left', 1 }) },
