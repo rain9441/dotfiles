@@ -40,5 +40,37 @@ for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
 end
 
 -- Scrollback (WezTerm and tmux both bound these)
-rex.bind("ctrl+u", "client.scroll.page_up")
-rex.bind("ctrl+d", "client.scroll.page_down")
+-- Fullscreen programs have no Rex scrollback, so they get the key themselves. Claude Code
+-- gets PageUp/PageDown instead, because it hardcodes Ctrl+D to exit.
+local function is_claude(block_id)
+  local process = rex.block.call("com.superlogical.terminal", "process", { block_id = block_id })
+  local program = process and process.foreground or {}
+  return (program.argv0 or ""):match("claude$") ~= nil
+    or (program.path or ""):match("/claude/versions/") ~= nil
+end
+
+local function bind_scroll(key, opts)
+  rex.action{
+    name = opts.name,
+    title = opts.title,
+    repeats = true,
+    run = function(ctx)
+      local modes = rex.block.call("com.superlogical.terminal", "modes", { block_id = ctx.block_id })
+      if not modes or modes.screen ~= "alternate" then
+        rex.client.queue(opts.scroll)
+      else
+        rex.client.queue("pane.send_key", { key = is_claude(ctx.block_id) and opts.claude_key or key })
+      end
+    end,
+  }
+  rex.bind(key, opts.name)
+end
+
+bind_scroll("ctrl+u", {
+  name = "smart_page_up", title = "Smart Page Up",
+  scroll = "client.scroll.page_up", claude_key = "pageup",
+})
+bind_scroll("ctrl+d", {
+  name = "smart_page_down", title = "Smart Page Down",
+  scroll = "client.scroll.page_down", claude_key = "pagedown",
+})
