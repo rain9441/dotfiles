@@ -56,6 +56,7 @@ install "$LOCAL_PATH/core/.rgignore" "$HOME/.rgignore" "rg"
 
 install "$LOCAL_PATH/core/keymapper.conf" "$HOME/.config/keymapper.conf" "Keymapper"
 install "$LOCAL_PATH/core/grok/config.toml" "$HOME/.grok/config.toml" "Grok"
+install "$LOCAL_PATH/core/claude/keybindings.json" "$HOME/.claude/keybindings.json" "Claude Code"
 install "$LOCAL_PATH/core/ccline/config.toml" "$HOME/.claude/ccline/config.toml" "ccline"
 install "$LOCAL_PATH/core/ccline/cost-today.ts" "$HOME/.claude/ccline/cost-today.ts" "ccline"
 install "$LOCAL_PATH/core/ccline/quota.ts" "$HOME/.claude/ccline/quota.ts" "ccline"

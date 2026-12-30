@@ -36,6 +36,7 @@ function install() {
 }
 
 mkdir -p "$HOME/AppData/Roaming/neovide/"
+mkdir -p "$HOME/.claude"
 mkdir -p "$HOME/AppData/Local/Microsoft/PowerToys/Keyboard Manager/"
 
 install "$LOCAL_PATH/win32/aliases" "$HOME/aliases" "Aliases"
@@ -44,5 +45,6 @@ install "$LOCAL_PATH/core/.wezterm.lua" "$HOME/.wezterm.lua" "Wezterm"
 install "$LOCAL_PATH/core/.gitconfig" "$HOME/.gitconfig" "GitConfig"
 install "$LOCAL_PATH/core/.gitignore" "$HOME/.gitignore" "GitIgnore"
 install "$LOCAL_PATH/nvim" "$HOME/AppData/Local/nvim" "Neovim"
+install "$LOCAL_PATH/core/claude/keybindings.json" "$HOME/.claude/keybindings.json" "Claude Code"
 install "$LOCAL_PATH/win32/powertoys/default.json" "$HOME/AppData/Local/Microsoft/PowerToys/Keyboard Manager/default.json" "Keyboard Manager"
 
